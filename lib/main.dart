@@ -175,7 +175,8 @@ class HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<HomeTab> {
-  DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
+    DateTime selected = DateTime(
+    DateTime.now().year, DateTime.now().month, DateTime.now().day);
   DateTimeRange? range; // when set, it replaces the month filter
 
   List<dynamic> get expenses => widget.expenses;
@@ -191,7 +192,7 @@ class _HomeTabState extends State<HomeTab> {
       final day = DateTime(d.year, d.month, d.day);
       final ok = range != null
           ? !day.isBefore(range!.start) && !day.isAfter(range!.end)
-          : d.year == month.year && d.month == month.month;
+          : day == selected;
       if (ok) result.add(i);
     }
     return result;
@@ -200,18 +201,19 @@ class _HomeTabState extends State<HomeTab> {
   double get total => visible.fold(
       0.0, (sum, i) => sum + (expenses[i]['amount'] as num).toDouble());
 
-  void changeMonth(int step) {
-    setState(() => month = DateTime(month.year, month.month + step));
+   void changeDay(int step) {
+    setState(() => selected =
+        DateTime(selected.year, selected.month, selected.day + step));
   }
 
-  Future<void> pickRange() async {
-    final picked = await showDateRangePicker(
+  Future<void> pickDay() async {
+    final picked = await showDatePicker(
       context: context,
+      initialDate: selected,
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
-      initialDateRange: range,
     );
-    if (picked != null) setState(() => range = picked);
+    if (picked != null) setState(() => selected = picked);
   }
 
   // one dialog for both adding (index == null) and editing
@@ -279,11 +281,16 @@ class _HomeTabState extends State<HomeTab> {
                   current['amount'] = value;
                   current['category'] = category;
                 } else {
+                  final now = DateTime.now();
+                  final date = range == null
+                      ? DateTime(selected.year, selected.month, selected.day,
+                          now.hour, now.minute, now.second)
+                      : now;
                   expenses.insert(0, {
                     'title': title.text.trim(),
                     'amount': value,
                     'category': category,
-                    'date': DateTime.now().toIso8601String(),
+                    'date': date.toIso8601String(),
                   });
                 }
                 widget.onChanged();
@@ -324,22 +331,26 @@ class _HomeTabState extends State<HomeTab> {
                 onDeleted: () => setState(() => range = null),
               ),
             )
-          else
+                   else
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
                   icon: const Icon(Icons.chevron_left),
-                  onPressed: () => changeMonth(-1),
+                  onPressed: () => changeDay(-1),
                 ),
-                Text(
-                  '${monthNames[month.month - 1]} ${month.year}',
-                  style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w600),
+                TextButton.icon(
+                  onPressed: pickDay,
+                  icon: const Icon(Icons.calendar_today, size: 18),
+                  label: Text(
+                    fmt(selected),
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w600),
+                  ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.chevron_right),
-                  onPressed: () => changeMonth(1),
+                  onPressed: () => changeDay(1),
                 ),
               ],
             ),
