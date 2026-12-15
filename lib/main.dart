@@ -32,7 +32,7 @@ class MyApp extends StatelessWidget {
       title: 'Expense Tracker',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-      home: const RootPage(),
+            home: const Launcher(),
     );
   }
 }
@@ -214,6 +214,21 @@ class _HomeTabState extends State<HomeTab> {
       lastDate: DateTime(2100),
     );
     if (picked != null) setState(() => selected = picked);
+  }
+
+  Future<void> pickRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDateRange: range ??
+          DateTimeRange(
+            start: DateTime(now.year, now.month, 1),
+            end: DateTime(now.year, now.month + 1, 0), // last day of month
+          ),
+    );
+    if (picked != null) setState(() => range = picked);
   }
 
   // one dialog for both adding (index == null) and editing
@@ -546,6 +561,182 @@ class AiTab extends StatelessWidget {
             Icon(Icons.smart_toy_outlined, size: 64),
             SizedBox(height: 12),
             Text('AI assistant coming soon'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/* ---------------- Onboarding (shown once) ---------------- */
+
+// decides: show onboarding (first launch) or go straight to the app
+class Launcher extends StatefulWidget {
+  const Launcher({super.key});
+
+  @override
+  State<Launcher> createState() => _LauncherState();
+}
+
+class _LauncherState extends State<Launcher> {
+  bool? seen; // null while we are still reading storage
+
+  @override
+  void initState() {
+    super.initState();
+    check();
+  }
+
+  Future<void> check() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() => seen = prefs.getBool('onboarded') ?? false);
+  }
+
+  Future<void> finish() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('onboarded', true);
+    setState(() => seen = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (seen == null) return const Scaffold(); // blank for a split second
+    if (seen == false) return OnboardingPage(onDone: finish);
+    return const RootPage();
+  }
+}
+
+class _Slide {
+  final IconData icon;
+  final String title;
+  final String text;
+  const _Slide(this.icon, this.title, this.text);
+}
+
+class OnboardingPage extends StatefulWidget {
+  final VoidCallback onDone;
+  const OnboardingPage({super.key, required this.onDone});
+
+  @override
+  State<OnboardingPage> createState() => _OnboardingPageState();
+}
+
+class _OnboardingPageState extends State<OnboardingPage> {
+  final controller = PageController();
+  int page = 0;
+
+  static const slides = [
+    _Slide(Icons.account_balance_wallet_outlined, 'Track your spending',
+        'Add your daily expenses in a few taps and see where your money goes.'),
+    _Slide(Icons.category_outlined, 'Organise with categories',
+        'Use the default categories or create your own.'),
+    _Slide(Icons.date_range, 'Filter by day or range',
+        'Check any day or date range and see the total instantly.'),
+  ];
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = page == slides.length - 1;
+    final colors = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Skip button (hidden on the last slide but keeps its space)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Visibility(
+                visible: !last,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: TextButton(
+                  onPressed: widget.onDone,
+                  child: const Text('Skip'),
+                ),
+              ),
+            ),
+            Expanded(
+              child: PageView.builder(
+                controller: controller,
+                itemCount: slides.length,
+                onPageChanged: (i) => setState(() => page = i),
+                itemBuilder: (context, i) {
+                  final s = slides[i];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        CircleAvatar(
+                          radius: 80,
+                          backgroundColor: colors.primaryContainer,
+                          child:
+                              Icon(s.icon, size: 80, color: colors.primary),
+                        ),
+                        const SizedBox(height: 40),
+                        Text(
+                          s.title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 26, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          s.text,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            // dots
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(
+                slides.length,
+                (i) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  margin: const EdgeInsets.all(4),
+                  width: i == page ? 24 : 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: i == page ? colors.primary : colors.outlineVariant,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ),
+            // Next / Get Started
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () {
+                    if (last) {
+                      widget.onDone();
+                    } else {
+                      controller.nextPage(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    }
+                  },
+                  child: Text(last ? 'Get Started' : 'Next'),
+                ),
+              ),
+            ),
           ],
         ),
       ),
