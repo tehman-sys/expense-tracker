@@ -7,6 +7,49 @@ void main() => runApp(const MyApp());
 
 const defaultCategories = ['Food', 'Grocery', 'Clothes', 'Shoes', 'Other'];
 
+// 12 category colours. A category remembers its position in this list.
+class PaletteColor {
+  final String name;
+  final Color color;
+  const PaletteColor(this.name, this.color);
+}
+
+const palette = [
+  PaletteColor('Amber', Color(0xFFF59E0B)),
+  PaletteColor('Sky Blue', Color(0xFF0EA5E9)),
+  PaletteColor('Indigo', Color(0xFF6366F1)),
+  PaletteColor('Rose', Color(0xFFF43F5E)),
+  PaletteColor('Teal', Color(0xFF0D9488)),
+  PaletteColor('Red', Color(0xFFEF4444)),
+  PaletteColor('Purple', Color(0xFFA855F7)),
+  PaletteColor('Emerald', Color(0xFF059669)),
+  PaletteColor('Cyan', Color(0xFF0891B2)),
+  PaletteColor('Fuchsia', Color(0xFFD946EF)),
+  PaletteColor('Orange', Color(0xFFF97316)),
+  PaletteColor('Slate', Color(0xFF64748B)),
+];
+
+// starting colours for the default categories (positions in the palette)
+const defaultColors = {
+  'Food': 0, // Amber
+  'Grocery': 7, // Emerald
+  'Clothes': 3, // Rose
+  'Shoes': 1, // Sky Blue
+  'Other': 6, // Purple
+};
+
+Color colorOf(Map<String, int> colors, String name) {
+  final i = colors[name];
+  return i == null ? Colors.grey : palette[i].color;
+}
+
+int firstFreeColor(Map<String, int> colors) {
+  for (var i = 0; i < palette.length; i++) {
+    if (!colors.values.contains(i)) return i;
+  }
+  return 0;
+}
+
 const categoryIcons = <String, IconData>{
   'Food': Icons.restaurant,
   'Grocery': Icons.shopping_cart,
@@ -16,8 +59,18 @@ const categoryIcons = <String, IconData>{
 };
 
 const monthNames = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
 // categories the user adds get a default icon
@@ -32,7 +85,7 @@ class MyApp extends StatelessWidget {
       title: 'Expense Tracker',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-            home: const Launcher(),
+      home: const Launcher(),
     );
   }
 }
@@ -50,6 +103,7 @@ class _RootPageState extends State<RootPage> {
   int tab = 0;
   List<dynamic> expenses = [];
   List<String> categories = List.of(defaultCategories);
+  Map<String, int> categoryColors = Map.of(defaultColors);
 
   @override
   void initState() {
@@ -60,10 +114,20 @@ class _RootPageState extends State<RootPage> {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     final savedCategories = prefs.getString('categories');
+    final savedColors = prefs.getString('categoryColors');
     setState(() {
       expenses = jsonDecode(prefs.getString('expenses') ?? '[]');
       if (savedCategories != null) {
         categories = List<String>.from(jsonDecode(savedCategories));
+      }
+      categoryColors = savedColors == null
+          ? Map<String, int>.from(defaultColors)
+          : Map<String, int>.from(jsonDecode(savedColors));
+      // forget colours of deleted categories, and give a free colour
+      // to any category that has none (like your old saved ones)
+      categoryColors.removeWhere((name, _) => !categories.contains(name));
+      for (final c in categories) {
+        categoryColors.putIfAbsent(c, () => firstFreeColor(categoryColors));
       }
     });
   }
@@ -72,6 +136,7 @@ class _RootPageState extends State<RootPage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('expenses', jsonEncode(expenses));
     await prefs.setString('categories', jsonEncode(categories));
+    await prefs.setString('categoryColors', jsonEncode(categoryColors));
   }
 
   // child screens call this after changing the lists
@@ -120,10 +185,12 @@ class _RootPageState extends State<RootPage> {
             HomeTab(
               expenses: expenses,
               categories: categories,
+              colors: categoryColors,
               onChanged: changed,
             ),
             CategoriesTab(
               categories: categories,
+              colors: categoryColors,
               expenses: expenses,
               onChanged: changed,
             ),
@@ -161,12 +228,14 @@ class _RootPageState extends State<RootPage> {
 class HomeTab extends StatefulWidget {
   final List<dynamic> expenses;
   final List<String> categories;
+  final Map<String, int> colors; // category name -> position in the palette
   final VoidCallback onChanged;
 
   const HomeTab({
     super.key,
     required this.expenses,
     required this.categories,
+    required this.colors,
     required this.onChanged,
   });
 
@@ -175,8 +244,11 @@ class HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<HomeTab> {
-    DateTime selected = DateTime(
-    DateTime.now().year, DateTime.now().month, DateTime.now().day);
+  DateTime selected = DateTime(
+    DateTime.now().year,
+    DateTime.now().month,
+    DateTime.now().day,
+  );
   DateTimeRange? range; // when set, it replaces the month filter
 
   List<dynamic> get expenses => widget.expenses;
@@ -199,11 +271,18 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   double get total => visible.fold(
-      0.0, (sum, i) => sum + (expenses[i]['amount'] as num).toDouble());
+    0.0,
+    (sum, i) => sum + (expenses[i]['amount'] as num).toDouble(),
+  );
 
-   void changeDay(int step) {
-    setState(() => selected =
-        DateTime(selected.year, selected.month, selected.day + step));
+  void changeDay(int step) {
+    setState(
+      () => selected = DateTime(
+        selected.year,
+        selected.month,
+        selected.day + step,
+      ),
+    );
   }
 
   Future<void> pickDay() async {
@@ -222,7 +301,8 @@ class _HomeTabState extends State<HomeTab> {
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
-      initialDateRange: range ??
+      initialDateRange:
+          range ??
           DateTimeRange(
             start: DateTime(now.year, now.month, 1),
             end: DateTime(now.year, now.month + 1, 0), // last day of month
@@ -236,9 +316,10 @@ class _HomeTabState extends State<HomeTab> {
     final current = index == null ? null : expenses[index];
     final title = TextEditingController(text: current?['title'] ?? '');
     final amount = TextEditingController(
-        text: current == null
-            ? ''
-            : (current['amount'] as num).toStringAsFixed(0));
+      text: current == null
+          ? ''
+          : (current['amount'] as num).toStringAsFixed(0),
+    );
     String category = current?['category'] ?? widget.categories.first;
     String? error;
 
@@ -272,7 +353,21 @@ class _HomeTabState extends State<HomeTab> {
                   value: category,
                   isExpanded: true,
                   items: options
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 6,
+                                backgroundColor: colorOf(widget.colors, c),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(c),
+                            ],
+                          ),
+                        ),
+                      )
                       .toList(),
                   onChanged: (c) => setDialog(() => category = c!),
                 ),
@@ -298,8 +393,14 @@ class _HomeTabState extends State<HomeTab> {
                 } else {
                   final now = DateTime.now();
                   final date = range == null
-                      ? DateTime(selected.year, selected.month, selected.day,
-                          now.hour, now.minute, now.second)
+                      ? DateTime(
+                          selected.year,
+                          selected.month,
+                          selected.day,
+                          now.hour,
+                          now.minute,
+                          now.second,
+                        )
                       : now;
                   expenses.insert(0, {
                     'title': title.text.trim(),
@@ -346,7 +447,7 @@ class _HomeTabState extends State<HomeTab> {
                 onDeleted: () => setState(() => range = null),
               ),
             )
-                   else
+          else
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -360,7 +461,9 @@ class _HomeTabState extends State<HomeTab> {
                   label: Text(
                     fmt(selected),
                     style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w600),
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -381,7 +484,9 @@ class _HomeTabState extends State<HomeTab> {
                   Text(
                     'Rs ${total.toStringAsFixed(0)}',
                     style: const TextStyle(
-                        fontSize: 24, fontWeight: FontWeight.bold),
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
@@ -396,33 +501,68 @@ class _HomeTabState extends State<HomeTab> {
                     itemBuilder: (context, n) {
                       final i = items[n];
                       final e = expenses[i];
+                      final color = colorOf(widget.colors, e['category']);
                       return Card(
                         margin: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 4),
-                        child: ListTile(
-                          onTap: () => showExpenseDialog(index: i),
-                          leading: CircleAvatar(
-                            child: Icon(iconFor(e['category'])),
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        elevation: 0,
+                        clipBehavior: Clip.antiAlias,
+                        color: color.withValues(alpha: 0.10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                            color: color.withValues(alpha: 0.30),
                           ),
-                          title: Text(e['title']),
-                          subtitle: Text(
-                              '${e['category']} • ${e['date'].substring(0, 10)}'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Rs ${(e['amount'] as num).toStringAsFixed(0)}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
+                        ),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: color, width: 5),
+                            ),
+                          ),
+                          child: ListTile(
+                            onTap: () => showExpenseDialog(index: i),
+                            leading: CircleAvatar(
+                              backgroundColor: color,
+                              child: Icon(
+                                iconFor(e['category']),
+                                color: Colors.white,
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: () {
-                                  expenses.removeAt(i);
-                                  widget.onChanged();
-                                },
+                            ),
+                            title: Text(
+                              e['title'],
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
                               ),
-                            ],
+                            ),
+                            subtitle: Text(
+                              '${e['category']} • ${e['date'].substring(0, 10)}',
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Rs ${(e['amount'] as num).toStringAsFixed(0)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Color.lerp(
+                                      color,
+                                      Colors.black,
+                                      0.45,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () {
+                                    expenses.removeAt(i);
+                                    widget.onChanged();
+                                  },
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       );
@@ -440,36 +580,108 @@ class _HomeTabState extends State<HomeTab> {
   }
 }
 
-/* ---------------- Categories tab: add / delete ---------------- */
+/* ---------------- Categories tab: add / edit / delete ---------------- */
 
 class CategoriesTab extends StatelessWidget {
   final List<String> categories;
+  final Map<String, int> colors; // category name -> position in the palette
   final List<dynamic> expenses;
   final VoidCallback onChanged;
 
   const CategoriesTab({
     super.key,
     required this.categories,
+    required this.colors,
     required this.expenses,
     required this.onChanged,
   });
 
-  void addCategory(BuildContext context) {
-    final name = TextEditingController();
+  // one dialog for both adding (existing == null) and editing
+  void showCategoryDialog(BuildContext context, {String? existing}) {
+    if (existing == null && colors.length >= palette.length) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('All colours are used. Delete a category first.'),
+        ),
+      );
+      return;
+    }
+
+    final name = TextEditingController(text: existing ?? '');
+    // colours that belong to OTHER categories can't be picked
+    final taken = colors.entries
+        .where((e) => e.key != existing)
+        .map((e) => e.value)
+        .toSet();
+    int chosen = existing != null
+        ? (colors[existing] ?? 0)
+        : firstFreeColor(colors);
     String? error;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialog) => AlertDialog(
-          title: const Text('Add category'),
-          content: TextField(
-            controller: name,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            decoration: InputDecoration(
-              labelText: 'Category name',
-              errorText: error,
+          title: Text(existing == null ? 'New category' : 'Edit category'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: name,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText: 'Category name',
+                    errorText: error,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Colour: ${palette[chosen].name}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: List.generate(palette.length, (i) {
+                    final isTaken = taken.contains(i);
+                    final isSelected = chosen == i;
+                    return GestureDetector(
+                      onTap: isTaken ? null : () => setDialog(() => chosen = i),
+                      child: Opacity(
+                        opacity: isTaken ? 0.25 : 1,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: palette[i].color,
+                            shape: BoxShape.circle,
+                            border: isSelected
+                                ? Border.all(color: Colors.black87, width: 3)
+                                : null,
+                          ),
+                          child: isSelected
+                              ? const Icon(
+                                  Icons.check,
+                                  color: Colors.white,
+                                  size: 20,
+                                )
+                              : isTaken
+                              ? const Icon(
+                                  Icons.lock,
+                                  color: Colors.white,
+                                  size: 16,
+                                )
+                              : null,
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ],
             ),
           ),
           actions: [
@@ -484,12 +696,26 @@ class CategoriesTab extends StatelessWidget {
                   setDialog(() => error = 'Enter a name');
                   return;
                 }
-                if (categories
-                    .any((c) => c.toLowerCase() == value.toLowerCase())) {
+                final duplicate = categories.any(
+                  (c) =>
+                      c.toLowerCase() == value.toLowerCase() && c != existing,
+                );
+                if (duplicate) {
                   setDialog(() => error = 'Category already exists');
                   return;
                 }
-                categories.add(value);
+                if (existing == null) {
+                  categories.add(value);
+                  colors[value] = chosen;
+                } else {
+                  categories[categories.indexOf(existing)] = value;
+                  colors.remove(existing);
+                  colors[value] = chosen;
+                  // keep old expenses linked to the renamed category
+                  for (final e in expenses) {
+                    if (e['category'] == existing) e['category'] = value;
+                  }
+                }
                 onChanged();
                 Navigator.pop(context);
               },
@@ -509,6 +735,7 @@ class CategoriesTab extends StatelessWidget {
       return;
     }
     categories.remove(name);
+    colors.remove(name); // frees its colour for another category
     onChanged();
   }
 
@@ -521,12 +748,25 @@ class CategoriesTab extends StatelessWidget {
         itemCount: categories.length,
         itemBuilder: (context, i) {
           final name = categories[i];
+          final color = colorOf(colors, name);
           final count = expenses.where((e) => e['category'] == name).length;
           return Card(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            color: color.withValues(alpha: 0.08),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: color.withValues(alpha: 0.35)),
+            ),
             child: ListTile(
-              leading: CircleAvatar(child: Icon(iconFor(name))),
-              title: Text(name),
+              onTap: () => showCategoryDialog(context, existing: name),
+              leading: CircleAvatar(
+                backgroundColor: color,
+                child: Icon(iconFor(name), color: Colors.white),
+              ),
+              title: Text(
+                name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
               subtitle: Text('$count expenses'),
               trailing: IconButton(
                 icon: const Icon(Icons.delete_outline),
@@ -538,7 +778,7 @@ class CategoriesTab extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton(
         heroTag: null,
-        onPressed: () => addCategory(context),
+        onPressed: () => showCategoryDialog(context),
         child: const Icon(Icons.add),
       ),
     );
@@ -626,12 +866,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
   int page = 0;
 
   static const slides = [
-    _Slide(Icons.account_balance_wallet_outlined, 'Track your spending',
-        'Add your daily expenses in a few taps and see where your money goes.'),
-    _Slide(Icons.category_outlined, 'Organise with categories',
-        'Use the default categories or create your own.'),
-    _Slide(Icons.date_range, 'Filter by day or range',
-        'Check any day or date range and see the total instantly.'),
+    _Slide(
+      Icons.account_balance_wallet_outlined,
+      'Track your spending',
+      'Add your daily expenses in a few taps and see where your money goes.',
+    ),
+    _Slide(
+      Icons.category_outlined,
+      'Organise with categories',
+      'Use the default categories or create your own.',
+    ),
+    _Slide(
+      Icons.date_range,
+      'Filter by day or range',
+      'Check any day or date range and see the total instantly.',
+    ),
   ];
 
   @override
@@ -678,15 +927,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         CircleAvatar(
                           radius: 80,
                           backgroundColor: colors.primaryContainer,
-                          child:
-                              Icon(s.icon, size: 80, color: colors.primary),
+                          child: Icon(s.icon, size: 80, color: colors.primary),
                         ),
                         const SizedBox(height: 40),
                         Text(
                           s.title,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                              fontSize: 26, fontWeight: FontWeight.bold),
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Text(
