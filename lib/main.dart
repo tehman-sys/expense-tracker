@@ -32,9 +32,10 @@ const palette = [
 
 // one colour per bottom tab: Home, Categories, AI Bot
 const navColors = [
-  Color(0xFF0D9488), // teal
-  Color(0xFFA855F7), // purple
-  Color(0xFF6366F1), // indigo
+  Color(0xFF0D9488), // Home - teal
+  Color(0xFFF59E0B), // Debts - amber
+  Color(0xFFA855F7), // Categories - purple
+  Color(0xFF6366F1), // AI Bot - indigo
 ];
 
 // starting colours for the default categories (positions in the palette)
@@ -198,6 +199,7 @@ class _RootPageState extends State<RootPage> {
               colors: categoryColors,
               onChanged: changed,
             ),
+            const DebtsTab(),
             CategoriesTab(
               categories: categories,
               colors: categoryColors,
@@ -234,18 +236,29 @@ class _RootPageState extends State<RootPage> {
               ),
               NavigationDestination(
                 icon: Icon(
-                  Icons.category_outlined,
+                  Icons.account_balance_wallet_outlined,
                   color: navColors[1].withValues(alpha: 0.6),
                 ),
-                selectedIcon: Icon(Icons.category, color: navColors[1]),
+                selectedIcon: Icon(
+                  Icons.account_balance_wallet,
+                  color: navColors[1],
+                ),
+                label: 'Debts',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  Icons.category_outlined,
+                  color: navColors[2].withValues(alpha: 0.6),
+                ),
+                selectedIcon: Icon(Icons.category, color: navColors[2]),
                 label: 'Categories',
               ),
               NavigationDestination(
                 icon: Icon(
                   Icons.smart_toy_outlined,
-                  color: navColors[2].withValues(alpha: 0.6),
+                  color: navColors[3].withValues(alpha: 0.6),
                 ),
-                selectedIcon: Icon(Icons.smart_toy, color: navColors[2]),
+                selectedIcon: Icon(Icons.smart_toy, color: navColors[3]),
                 label: 'AI Bot',
               ),
             ],
@@ -1134,4 +1147,381 @@ Future<Color?> pickCustomColor(BuildContext context, Color start) {
       ],
     ),
   );
+}
+
+class DebtsTab extends StatefulWidget {
+  const DebtsTab({super.key});
+
+  @override
+  State<DebtsTab> createState() => _DebtsTabState();
+}
+
+class _DebtsTabState extends State<DebtsTab> {
+  static const giveColor = Color(0xFFF59E0B); // amber
+  static const receiveColor = Color(0xFF059669); // green
+
+  List<dynamic> debts = [];
+  String filter = 'All';
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('debts');
+    if (saved != null) setState(() => debts = jsonDecode(saved));
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('debts', jsonEncode(debts));
+  }
+
+  void changed() {
+    setState(() {});
+    save();
+  }
+
+  String fmt(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+  // total of unsettled debts of one type
+  double sum(String type) => debts
+      .where((d) => d['type'] == type && d['settled'] != true)
+      .fold<double>(0, (s, d) => s + (d['amount'] as num).toDouble());
+
+  List<dynamic> get visible {
+    return debts
+        .where((d) {
+          if (filter == 'Settled') return d['settled'] == true;
+          if (d['settled'] == true) return false;
+          if (filter == 'To Give') return d['type'] == 'GIVE';
+          if (filter == 'To Receive') return d['type'] == 'RECEIVE';
+          return true;
+        })
+        .toList()
+        .reversed
+        .toList();
+  }
+
+  void showDebtDialog() {
+    final person = TextEditingController();
+    final amount = TextEditingController();
+    final note = TextEditingController();
+    String type = 'GIVE';
+    DateTime? due;
+    String? error;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: const Text('Add debt'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'GIVE', label: Text('To Give')),
+                    ButtonSegment(value: 'RECEIVE', label: Text('To Receive')),
+                  ],
+                  selected: {type},
+                  onSelectionChanged: (s) => setDialog(() => type = s.first),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: person,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText: 'Person name',
+                    errorText: error,
+                  ),
+                ),
+                TextField(
+                  controller: amount,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Amount'),
+                ),
+                TextField(
+                  controller: note,
+                  decoration: const InputDecoration(
+                    labelText: 'Note (optional)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.event),
+                    label: Text(
+                      due == null ? 'Due date (optional)' : fmt(due!),
+                    ),
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: due ?? DateTime.now(),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) setDialog(() => due = picked);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = double.tryParse(amount.text.trim());
+                if (person.text.trim().isEmpty) {
+                  setDialog(() => error = 'Enter a name');
+                  return;
+                }
+                if (value == null || value <= 0) {
+                  setDialog(() => error = 'Enter a valid amount');
+                  return;
+                }
+                debts.add({
+                  'id': DateTime.now().millisecondsSinceEpoch,
+                  'person': person.text.trim(),
+                  'type': type,
+                  'amount': value,
+                  'note': note.text.trim(),
+                  'due': due?.toIso8601String(),
+                  'settled': false,
+                });
+                changed();
+                Navigator.pop(context);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget summary(String label, double value, Color color, IconData icon) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(color: color, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Rs ${value.toStringAsFixed(0)}',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: Color.lerp(color, Colors.black, 0.45),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget debtCard(dynamic d) {
+    final isGive = d['type'] == 'GIVE';
+    final settled = d['settled'] == true;
+    final color = settled ? Colors.grey : (isGive ? giveColor : receiveColor);
+    final due = d['due'] == null ? null : DateTime.parse(d['due']);
+    final now = DateTime.now();
+    final overdue =
+        due != null &&
+        !settled &&
+        due.isBefore(DateTime(now.year, now.month, now.day));
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      color: color.withValues(alpha: 0.10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: color.withValues(alpha: 0.30)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: color,
+                  child: Icon(
+                    isGive ? Icons.arrow_upward : Icons.arrow_downward,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        d['person'],
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      if ((d['note'] as String).isNotEmpty)
+                        Text(
+                          d['note'],
+                          style: TextStyle(color: Colors.grey.shade700),
+                        ),
+                    ],
+                  ),
+                ),
+                Text(
+                  'Rs ${(d['amount'] as num).toStringAsFixed(0)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                    color: Color.lerp(color, Colors.black, 0.45),
+                  ),
+                ),
+              ],
+            ),
+            if (due != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.event,
+                      size: 16,
+                      color: overdue ? Colors.red : Colors.grey.shade600,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Due ${fmt(due)}${overdue ? ' (overdue)' : ''}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: overdue ? Colors.red : Colors.grey.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (!settled)
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      d['settled'] = true;
+                      changed();
+                    },
+                    icon: const Icon(Icons.check),
+                    label: const Text('Mark settled'),
+                  )
+                else
+                  const Text(
+                    'Settled',
+                    style: TextStyle(
+                      color: Colors.grey,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () {
+                    debts.remove(d);
+                    changed();
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = visible;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Debts')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: showDebtDialog,
+        icon: const Icon(Icons.add),
+        label: const Text('Add debt'),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                summary('To Give', sum('GIVE'), giveColor, Icons.arrow_upward),
+                const SizedBox(width: 12),
+                summary(
+                  'To Receive',
+                  sum('RECEIVE'),
+                  receiveColor,
+                  Icons.arrow_downward,
+                ),
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: ['All', 'To Give', 'To Receive', 'Settled']
+                  .map(
+                    (f) => Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(f),
+                        selected: filter == f,
+                        onSelected: (_) => setState(() => filter = f),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: items.isEmpty
+                ? const Center(child: Text('No debts here'))
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 90),
+                    itemCount: items.length,
+                    itemBuilder: (context, i) => debtCard(items[i]),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 }
