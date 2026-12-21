@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 void main() => runApp(const MyApp());
 
@@ -29,6 +30,13 @@ const palette = [
   PaletteColor('Slate', Color(0xFF64748B)),
 ];
 
+// one colour per bottom tab: Home, Categories, AI Bot
+const navColors = [
+  Color(0xFF0D9488), // teal
+  Color(0xFFA855F7), // purple
+  Color(0xFF6366F1), // indigo
+];
+
 // starting colours for the default categories (positions in the palette)
 const defaultColors = {
   'Food': 0, // Amber
@@ -39,8 +47,10 @@ const defaultColors = {
 };
 
 Color colorOf(Map<String, int> colors, String name) {
-  final i = colors[name];
-  return i == null ? Colors.grey : palette[i].color;
+  final v = colors[name];
+  if (v == null) return Colors.grey;
+  if (v < palette.length) return palette[v].color; // old saved palette index
+  return Color(v); // new custom colour
 }
 
 int firstFreeColor(Map<String, int> colors) {
@@ -197,26 +207,49 @@ class _RootPageState extends State<RootPage> {
             const AiTab(),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: (i) => setState(() => tab = i),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.category_outlined),
-              selectedIcon: Icon(Icons.category),
-              label: 'Categories',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.smart_toy_outlined),
-              selectedIcon: Icon(Icons.smart_toy),
-              label: 'AI Bot',
-            ),
-          ],
+        bottomNavigationBar: NavigationBarTheme(
+          data: NavigationBarThemeData(
+            labelTextStyle: WidgetStateProperty.resolveWith((states) {
+              final selected = states.contains(WidgetState.selected);
+              return TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                color: selected ? navColors[tab] : Colors.grey.shade600,
+              );
+            }),
+          ),
+          child: NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: (i) => setState(() => tab = i),
+            backgroundColor: Colors.white,
+            indicatorColor: navColors[tab].withValues(alpha: 0.15),
+            destinations: [
+              NavigationDestination(
+                icon: Icon(
+                  Icons.home_outlined,
+                  color: navColors[0].withValues(alpha: 0.6),
+                ),
+                selectedIcon: Icon(Icons.home, color: navColors[0]),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  Icons.category_outlined,
+                  color: navColors[1].withValues(alpha: 0.6),
+                ),
+                selectedIcon: Icon(Icons.category, color: navColors[1]),
+                label: 'Categories',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  Icons.smart_toy_outlined,
+                  color: navColors[2].withValues(alpha: 0.6),
+                ),
+                selectedIcon: Icon(Icons.smart_toy, color: navColors[2]),
+                label: 'AI Bot',
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -598,131 +631,202 @@ class CategoriesTab extends StatelessWidget {
 
   // one dialog for both adding (existing == null) and editing
   void showCategoryDialog(BuildContext context, {String? existing}) {
-    if (existing == null && colors.length >= palette.length) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('All colours are used. Delete a category first.'),
-        ),
-      );
-      return;
-    }
-
     final name = TextEditingController(text: existing ?? '');
-    // colours that belong to OTHER categories can't be picked
+    // colours that belong to OTHER categories
     final taken = colors.entries
         .where((e) => e.key != existing)
-        .map((e) => e.value)
-        .toSet();
-    int chosen = existing != null
-        ? (colors[existing] ?? 0)
-        : firstFreeColor(colors);
+        .map((e) => colorOf(colors, e.key))
+        .toList();
+    Color chosen = existing != null
+        ? colorOf(colors, existing)
+        : palette[firstFreeColor(colors)].color;
     String? error;
+    String? colorError;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          title: Text(existing == null ? 'New category' : 'Edit category'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: name,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                    labelText: 'Category name',
-                    errorText: error,
+        builder: (context, setDialog) {
+          final isCustom = !palette.any(
+            (p) => p.color.toARGB32() == chosen.toARGB32(),
+          );
+          return AlertDialog(
+            title: Text(existing == null ? 'New category' : 'Edit category'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: name,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'Category name',
+                      errorText: error,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Colour: ${palette[chosen].name}',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: List.generate(palette.length, (i) {
-                    final isTaken = taken.contains(i);
-                    final isSelected = chosen == i;
-                    return GestureDetector(
-                      onTap: isTaken ? null : () => setDialog(() => chosen = i),
-                      child: Opacity(
-                        opacity: isTaken ? 0.25 : 1,
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      CircleAvatar(radius: 10, backgroundColor: chosen),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Colour',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                  if (colorError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        colorError!,
+                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      // ready-made colours
+                      ...palette.map((p) {
+                        final isTaken = taken.any((t) => tooClose(t, p.color));
+                        final isSelected =
+                            p.color.toARGB32() == chosen.toARGB32();
+                        return GestureDetector(
+                          onTap: isTaken
+                              ? null
+                              : () => setDialog(() {
+                                  chosen = p.color;
+                                  colorError = null;
+                                }),
+                          child: Opacity(
+                            opacity: isTaken ? 0.25 : 1,
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: p.color,
+                                shape: BoxShape.circle,
+                                border: isSelected
+                                    ? Border.all(
+                                        color: Colors.black87,
+                                        width: 3,
+                                      )
+                                    : null,
+                              ),
+                              child: isSelected
+                                  ? const Icon(
+                                      Icons.check,
+                                      color: Colors.white,
+                                      size: 20,
+                                    )
+                                  : isTaken
+                                  ? const Icon(
+                                      Icons.lock,
+                                      color: Colors.white,
+                                      size: 16,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        );
+                      }),
+                      // custom colour (rainbow circle)
+                      GestureDetector(
+                        onTap: () async {
+                          final c = await pickCustomColor(context, chosen);
+                          if (c != null) {
+                            setDialog(() {
+                              chosen = c;
+                              colorError = null;
+                            });
+                          }
+                        },
                         child: Container(
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: palette[i].color,
                             shape: BoxShape.circle,
-                            border: isSelected
+                            color: isCustom ? chosen : null,
+                            gradient: isCustom
+                                ? null
+                                : const SweepGradient(
+                                    colors: [
+                                      Colors.red,
+                                      Colors.yellow,
+                                      Colors.green,
+                                      Colors.cyan,
+                                      Colors.blue,
+                                      Colors.purple,
+                                      Colors.red,
+                                    ],
+                                  ),
+                            border: isCustom
                                 ? Border.all(color: Colors.black87, width: 3)
                                 : null,
                           ),
-                          child: isSelected
-                              ? const Icon(
-                                  Icons.check,
-                                  color: Colors.white,
-                                  size: 20,
-                                )
-                              : isTaken
-                              ? const Icon(
-                                  Icons.lock,
-                                  color: Colors.white,
-                                  size: 16,
-                                )
-                              : null,
+                          child: Icon(
+                            isCustom ? Icons.check : Icons.colorize,
+                            color: Colors.white,
+                            size: 20,
+                          ),
                         ),
                       ),
-                    );
-                  }),
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final value = name.text.trim();
-                if (value.isEmpty) {
-                  setDialog(() => error = 'Enter a name');
-                  return;
-                }
-                final duplicate = categories.any(
-                  (c) =>
-                      c.toLowerCase() == value.toLowerCase() && c != existing,
-                );
-                if (duplicate) {
-                  setDialog(() => error = 'Category already exists');
-                  return;
-                }
-                if (existing == null) {
-                  categories.add(value);
-                  colors[value] = chosen;
-                } else {
-                  categories[categories.indexOf(existing)] = value;
-                  colors.remove(existing);
-                  colors[value] = chosen;
-                  // keep old expenses linked to the renamed category
-                  for (final e in expenses) {
-                    if (e['category'] == existing) e['category'] = value;
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = name.text.trim();
+                  if (value.isEmpty) {
+                    setDialog(() => error = 'Enter a name');
+                    return;
                   }
-                }
-                onChanged();
-                Navigator.pop(context);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+                  final duplicate = categories.any(
+                    (c) =>
+                        c.toLowerCase() == value.toLowerCase() && c != existing,
+                  );
+                  if (duplicate) {
+                    setDialog(() => error = 'Category already exists');
+                    return;
+                  }
+                  if (taken.any((t) => tooClose(t, chosen))) {
+                    setDialog(
+                      () => colorError =
+                          'Too similar to another category. Pick a different colour.',
+                    );
+                    return;
+                  }
+                  if (existing == null) {
+                    categories.add(value);
+                    colors[value] = chosen.toARGB32();
+                  } else {
+                    categories[categories.indexOf(existing)] = value;
+                    colors.remove(existing);
+                    colors[value] = chosen.toARGB32();
+                    // keep old expenses linked to the renamed category
+                    for (final e in expenses) {
+                      if (e['category'] == existing) e['category'] = value;
+                    }
+                  }
+                  onChanged();
+                  Navigator.pop(context);
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -992,4 +1096,42 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
     );
   }
+}
+
+// true if two colours look almost the same
+bool tooClose(Color a, Color b) {
+  final dr = (a.r - b.r) * 255;
+  final dg = (a.g - b.g) * 255;
+  final db = (a.b - b.b) * 255;
+  return (dr * dr + dg * dg + db * db) < 45 * 45;
+}
+
+// opens the gradient picker, returns the chosen colour (or null if cancelled)
+Future<Color?> pickCustomColor(BuildContext context, Color start) {
+  Color temp = start;
+  return showDialog<Color>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Pick a colour'),
+      content: SingleChildScrollView(
+        child: ColorPicker(
+          pickerColor: start,
+          onColorChanged: (c) => temp = c,
+          enableAlpha: false,
+          labelTypes: const [],
+          pickerAreaHeightPercent: 0.7,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, temp),
+          child: const Text('Select'),
+        ),
+      ],
+    ),
+  );
 }
