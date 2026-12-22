@@ -36,8 +36,8 @@ const navColors = [
   Color(0xFFF59E0B), // Debts - amber
   Color(0xFFA855F7), // Categories - purple
   Color(0xFF6366F1), // AI Bot - indigo
+  Color(0xFF0EA5E9), // Settings - sky blue
 ];
-
 // starting colours for the default categories (positions in the palette)
 const defaultColors = {
   'Food': 0, // Amber
@@ -207,6 +207,7 @@ class _RootPageState extends State<RootPage> {
               onChanged: changed,
             ),
             const AiTab(),
+            const SettingsTab(),
           ],
         ),
         bottomNavigationBar: NavigationBarTheme(
@@ -260,6 +261,14 @@ class _RootPageState extends State<RootPage> {
                 ),
                 selectedIcon: Icon(Icons.smart_toy, color: navColors[3]),
                 label: 'AI Bot',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  Icons.settings_outlined,
+                  color: navColors[4].withValues(alpha: 0.6),
+                ),
+                selectedIcon: Icon(Icons.settings, color: navColors[4]),
+                label: 'Settings',
               ),
             ],
           ),
@@ -904,27 +913,6 @@ class CategoriesTab extends StatelessWidget {
 
 /* ---------------- AI Bot tab: placeholder for now ---------------- */
 
-class AiTab extends StatelessWidget {
-  const AiTab({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('AI Assistant')),
-      body: const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.smart_toy_outlined, size: 64),
-            SizedBox(height: 12),
-            Text('AI assistant coming soon'),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /* ---------------- Onboarding (shown once) ---------------- */
 
 // decides: show onboarding (first launch) or go straight to the app
@@ -1519,6 +1507,403 @@ class _DebtsTabState extends State<DebtsTab> {
                     itemCount: items.length,
                     itemBuilder: (context, i) => debtCard(items[i]),
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class AiTab extends StatefulWidget {
+  const AiTab({super.key});
+
+  @override
+  State<AiTab> createState() => _AiTabState();
+}
+
+class _AiTabState extends State<AiTab> {
+  static const aiColor = Color(0xFF6366F1);
+  static const suggestions = [
+    'How much did I spend today?',
+    'Which category costs most?',
+    'Give me a saving tip',
+  ];
+
+  final input = TextEditingController();
+  final scroll = ScrollController();
+  final List<Map<String, dynamic>> messages = [
+    {
+      'text':
+          "Hi! I'm your expense assistant. Ask me about your spending, "
+          "or tap a suggestion below.",
+      'mine': false,
+    },
+  ];
+  bool typing = false;
+
+  @override
+  void dispose() {
+    input.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  void scrollDown() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (scroll.hasClients) {
+        scroll.animateTo(
+          scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void send(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    setState(() {
+      messages.add({'text': t, 'mine': true});
+      typing = true;
+    });
+    input.clear();
+    scrollDown();
+    // design only: fake reply after a short delay
+    Future.delayed(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      setState(() {
+        typing = false;
+        messages.add({
+          'text':
+              'Smart answers are coming soon. This screen is a design preview.',
+          'mine': false,
+        });
+      });
+      scrollDown();
+    });
+  }
+
+  Widget bubble(String text, bool mine) {
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.75,
+        ),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: mine ? aiColor : aiColor.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: const Radius.circular(16),
+            bottomLeft: Radius.circular(mine ? 16 : 4),
+            bottomRight: Radius.circular(mine ? 4 : 16),
+          ),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(color: mine ? Colors.white : Colors.black87),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: aiColor.withValues(alpha: 0.15),
+              child: const Icon(Icons.smart_toy, size: 18, color: aiColor),
+            ),
+            const SizedBox(width: 10),
+            const Text('AI Assistant'),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView.builder(
+              controller: scroll,
+              padding: const EdgeInsets.all(16),
+              itemCount: messages.length + (typing ? 1 : 0),
+              itemBuilder: (context, i) {
+                if (i == messages.length) return bubble('Typing...', false);
+                final m = messages[i];
+                return bubble(m['text'], m['mine']);
+              },
+            ),
+          ),
+          if (messages.length == 1)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: suggestions
+                    .map(
+                      (s) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ActionChip(
+                          label: Text(s),
+                          onPressed: () => send(s),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: input,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: send,
+                    decoration: InputDecoration(
+                      hintText: 'Ask about your expenses...',
+                      filled: true,
+                      fillColor: aiColor.withValues(alpha: 0.08),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(28),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
+                  icon: const Icon(Icons.mic_none),
+                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Voice input coming soon')),
+                  ),
+                ),
+                IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: aiColor),
+                  icon: const Icon(Icons.send),
+                  onPressed: () => send(input.text),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SettingsTab extends StatefulWidget {
+  const SettingsTab({super.key});
+
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  String name = '';
+
+  @override
+  void initState() {
+    super.initState();
+    loadName();
+  }
+
+  Future<void> loadName() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() => name = prefs.getString('userName') ?? '');
+  }
+
+  void editName() {
+    final controller = TextEditingController(text: name);
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Your name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString('userName', controller.text.trim());
+              setState(() => name = controller.text.trim());
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> replayOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('onboarded', false);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('You will see the intro next time you open the app'),
+      ),
+    );
+  }
+
+  void confirmDeleteAll() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete all data?'),
+        content: const Text(
+          'This removes all expenses, categories and debts from this phone. '
+          'The app will close.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.clear();
+              SystemNavigator.pop();
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget tile(
+    IconData icon,
+    Color color,
+    String title,
+    String subtitle,
+    VoidCallback onTap,
+  ) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      color: color.withValues(alpha: 0.08),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: color.withValues(alpha: 0.25)),
+      ),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: color,
+          child: Icon(icon, color: Colors.white),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget sectionTitle(String text) => Padding(
+    padding: const EdgeInsets.only(top: 16, bottom: 8),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontWeight: FontWeight.bold,
+        color: Colors.grey.shade600,
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF0EA5E9);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            color: accent.withValues(alpha: 0.10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: accent.withValues(alpha: 0.30)),
+            ),
+            child: ListTile(
+              contentPadding: const EdgeInsets.all(16),
+              leading: CircleAvatar(
+                radius: 26,
+                backgroundColor: accent,
+                child: Text(
+                  name.isEmpty ? '?' : name[0].toUpperCase(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              title: Text(
+                name.isEmpty ? 'Add your name' : name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+              subtitle: const Text('Tap to edit your profile'),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: editName,
+            ),
+          ),
+          sectionTitle('GENERAL'),
+          tile(
+            Icons.slideshow,
+            const Color(0xFF6366F1),
+            'Replay intro',
+            'Show the welcome screens again',
+            replayOnboarding,
+          ),
+          tile(
+            Icons.info_outline,
+            const Color(0xFFF59E0B),
+            'About',
+            'Expense Tracker v1.0.0',
+            () => showAboutDialog(
+              context: context,
+              applicationName: 'Expense Tracker',
+              applicationVersion: '1.0.0',
+              children: const [
+                Text(
+                  'A simple expense and debt tracker. '
+                  'All your data stays on your phone.',
+                ),
+              ],
+            ),
+          ),
+          sectionTitle('DATA'),
+          tile(
+            Icons.delete_outline,
+            Colors.red,
+            'Delete all data',
+            'Remove everything and start fresh',
+            confirmDeleteAll,
           ),
         ],
       ),
